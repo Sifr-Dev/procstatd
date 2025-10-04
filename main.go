@@ -1,4 +1,5 @@
 // procstatd prototype entry point (the telemetry daemon).
+// prototype entry point for procstatd
 package main
 
 import (
