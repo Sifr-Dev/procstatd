@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="assets/banner.svg" alt="procstatd — خادم قياسات /proc" width="100%">
+<img src="assets/banner.svg" alt="procstatd — خادم قياسات Linux من /proc" width="100%">
 
 # procstatd
 
-**خدمة Go تعمل في المقدمة وتُبلّغ عن قياسات حقيقية من `/proc` في Linux عبر HTTP، أو عن خطأ صريح.**
+**خدمة Go تعمل في المقدّمة وتعرض قياسات Linux الحقيقية من `/proc` عبر HTTP، أو خطأً صريحًا.**
 
 </div>
 
@@ -14,178 +14,135 @@
 
 <div dir="rtl" align="right">
 
-> لا يخترع `procstatd` نسبة استخدام معالج أبدًا. إن لم يتقدّم العدّاد قال ذلك
-> صراحةً، وإن تعذّرت قراءة procfs أعاد `503`.
+خدمة Linux صغيرة تعرض أرقامًا حقيقية للمعالج والذاكرة وعدد العمليات ومدة التشغيل من
+`/proc` بصيغة JSON عبر HTTP. وإن تعذّر قياس رقم ما، تقول ذلك بدل أن تخمّنه.
 
-## نظرة عامة
-
-يقرأ عدّادات المعالج الإجمالية، و`/proc/meminfo`، وعدد مجلدات العمليات،
-و`/proc/uptime`، ثم يخدم هذه اللقطة كـ JSON من خادم HTTP صغير مكتوب بـ Go.
-استخدام المعالج هو فرق زمن الانشغال بين عيّنتين متتاليتين؛ لذلك يُبلّغ الطلب
-الأول عن `warming_up`، وتُبلّغ العدّادات المتطابقة عن `unchanged`، والعدّادات
-التراجعية عن `counter_reset`، وكلها بقيمة `usage_percent: null` بدل رقم مُختلق.
-
-اسم الوحدة والملف التنفيذي كلاهما `procstatd`.
-
-## المتطلبات
-
-- Go 1.26.3 (نسخة `go.mod` وCI). تم التحقق محليًا على `go1.27.4`.
-- Linux مع procfs قابلة للقراءة (يمكن استبدال جذرها للاختبار).
-
-## البناء والتشغيل
+## التثبيت
 
 ```sh
 git clone https://github.com/Sifr-Dev/procstatd.git
 cd procstatd
-go build -o procstatd .
-./procstatd
-```
-
-أو مباشرة دون بناء صريح:
-
-```sh
+go build ./...
 go run .
 ```
+
+اسم الوحدة والملف التنفيذي `procstatd`. وتحتاج Go ونظام Linux فقط، ولا شيء غير ذلك.
 
 ## البدء السريع
 
 ```sh
+go run .
 curl -s localhost:8080/health
 curl -s localhost:8080/api/sysmon
 ```
 
-مخرج واقعي من هذا الجهاز (الطلب الأول ثم الثاني):
-
 ```console
+$ curl -s localhost:8080/health
+{"status":"ok"}
+
 $ curl -s localhost:8080/api/sysmon
-{"cpu":{"usage_percent":null,"status":"warming_up"},"memory":{"total_bytes":16564207616,"available_bytes":9773846528,"used_bytes":6790361088,"cache_bytes":8584863744},"processes":390,"system_uptime_seconds":2564.88,"collected_at":"2025-04-16T18:10:23.861619835Z"}
+{"cpu":{"usage_percent":null,"status":"warming_up"},"memory":{"total_bytes":16564207616,"available_bytes":3308007424,"used_bytes":13256200192,"cache_bytes":3518943232},"processes":433,"system_uptime_seconds":100481,"collected_at":"2025-04-16T05:40:45.608749413Z"}
+
 $ curl -s localhost:8080/api/sysmon
-{"cpu":{"usage_percent":5.159235668789809,"status":"available"},"memory":{...},"processes":387,"system_uptime_seconds":2565.89,"collected_at":"2025-04-16T18:10:24.869592088Z"}
+{"cpu":{"usage_percent":4.058338617628408,"status":"available"},"memory":{"total_bytes":16564207616,"available_bytes":3292856320,"used_bytes":13271351296,"cache_bytes":3518967808},"processes":429,"system_uptime_seconds":100482.01,"collected_at":"2025-04-16T05:40:46.617268632Z"}
 ```
 
-## الاستخدام
+يحتاج استخدام المعالج إلى قراءتين. أول استجابة بعد التشغيل تعرض `warming_up` مع
+`usage_percent: null`. وبعدها تحصل على نسبة مئوية، أو على إحدى الحالات التالية
+وقيمة النسبة فيها `null`:
 
-### نقاط النهاية
+| الحالة | المعنى |
+|---|---|
+| `warming_up` | أول قراءة، ولا شيء للمقارنة معه بعد |
+| `unchanged` | لم تتحرك العدادات منذ الطلب السابق |
+| `counter_reset` | رجع عدّاد إلى الوراء (إعادة تشغيل أو تصفير) |
 
-| الطريقة | المسار | النجاح | ملاحظات |
-|---|---|---|---|
-| `GET` | `/health` | `200` مع `{"status":"ok"}` | فحص حياة بسيط |
-| `GET` | `/api/sysmon` | `200` مع لقطة القياسات | `Cache-Control: no-store` |
-| `OPTIONS` | `/api/sysmon` | `204` لأصل مسموح | تمهيد CORS فقط |
-| غير ذلك | أي مسار | `405` مع `Allow: GET` | للطلبات المدعومة بغير طريقة صحيحة |
+وإذا تعذّرت قراءة `/proc` تكون الاستجابة HTTP 503 مع
+`{"error":{"code":"telemetry_unavailable",...}}`.
 
-أي طلب يحمل ترويسة `Origin` غير موجودة في القائمة المسموحة يعيد `403` بالرمز
-`forbidden`، و`OPTIONS` بدون `Origin` يعيد `405`.
+## ما الذي تعرضه
 
-### شكل لقطة `/api/sysmon`
-
-| الحقل | النوع | المعنى |
-|---|---|---|
-| `cpu.usage_percent` | `number \| null` | نسبة الانشغال بين عيّنتين، أو `null` |
-| `cpu.status` | `string` | `warming_up` أو `available` أو `unchanged` أو `counter_reset` |
-| `memory.total_bytes` | `number` | `MemTotal` بالبايت |
-| `memory.available_bytes` | `number` | `MemAvailable` |
-| `memory.used_bytes` | `number` | `MemTotal - MemAvailable` |
-| `memory.cache_bytes` | `number` | `Buffers + Cached + SReclaimable` |
-| `processes` | `number` | عدد المجلدات الرقمية تحت جذر procfs |
-| `system_uptime_seconds` | `number` | من `/proc/uptime`، لا زمن تشغيل العملية |
-| `collected_at` | `string` | طابع زمني RFC 3339 بتوقيت UTC |
-
-عند فشل الجمع يعود `503` بجسم ثابت الشكل:
-
-```json
-{"error":{"code":"telemetry_unavailable","message":"..."}}
-```
+- نسبة انشغال المعالج بين قراءتين، لكل الأنوية معًا.
+- الذاكرة بالبايت: الكلية والمتاحة والمستخدمة (`MemTotal - MemAvailable`)
+  والمخزّنة مؤقتًا (`Buffers + Cached + SReclaimable`).
+- عدد العمليات.
+- مدة تشغيل النظام ووقت الجمع بتوقيت UTC بصيغة RFC 3339.
 
 ## الإعدادات
 
-| المتغير | الافتراضي | الغرض |
+| المتغير | الافتراضي | وظيفته |
 |---|---|---|
-| `SYSMON_ADDR` | `:8080` | عنوان استماع HTTP |
-| `SYSMON_PROC_ROOT` | `/proc` | جذر procfs، قابل للحقن لاختبارات التركيبات |
-| `SYSMON_ALLOWED_ORIGINS` | فارغ | أصول متصفح صريحة مفصولة بفواصل |
+| `SYSMON_ADDR` | `127.0.0.1:8080` | عنوان الاستماع |
+| `SYSMON_PROC_ROOT` | `/proc` | مكان قراءة procfs، استخدم مجلد اختبار للفحص |
+| `SYSMON_ALLOWED_ORIGINS` | فارغ | أصول المتصفح المسموح بها لـ CORS، مفصولة بفواصل ودون رموز بدل |
 
-- قائمة الأصول الفارغة تمنع أي وصول عابر للأصول من المتصفح؛ الطلبات من نفس
-  الأصل بلا ترويسة `Origin` تظل تعمل.
-- الأصول تُطابق مطابقة تامة: مخطط `http(s)` ونطاق فقط، بلا `*` ولا بيانات
-  اعتماد ولا مسارات ولا استعلامات.
-- يوجد أيضًا مهلات داخلية: `5s` لقراءة الترويسات، `10s` للقراءة والكتابة، `60s`
-  للخمول، وإيقاف رشيق عند `SIGINT`/`SIGTERM`.
+العنوان الافتراضي على loopback فقط، فالتشغيل الافتراضي لا يعرّض القياسات للشبكة.
+ومع القائمة الافتراضية الفارغة تُحجب صفحات المتصفح من أصول أخرى، بينما تعمل
+الطلبات من الأصل نفسه والعملاء غير المتصفحات.
 
-## البنية
+الطريقة `GET` فقط، وغيرها يعطي 405 مع `Allow: GET`. والاستجابات تحمل
+`Cache-Control: no-store`، وتتوقف الخدمة بسلاسة عند SIGINT وSIGTERM.
 
-```text
-main.go
-├── يضبط جذر procfs والمستمع وقائمة الأصول الصريحة
-├── يربط جامع قياسات واحدًا بمعالج HTTP واحد
-└── يشغّل خادمًا بمهلات وإيقافًا رشيقًا
+## الحدود
 
-internal/telemetry
-├── يحلّل عدّادات المعالج ويحسب الفروق المتتالية
-├── يحلّل دلالات الذاكرة وزمن تشغيل النظام
-└── يعدّ مجلدات العمليات متجاوزًا سباقات الاختفاء
+- تعمل في المقدّمة فقط. لا ملف خدمة ولا حاوية ولا TLS ولا جامع بعيد.
+- المعالج بالمجموع فقط. لا مقاييس لكل نواة أو عملية أو قرص أو شبكة أو حاويات.
+- رقم الذاكرة المؤقتة هو `Buffers + Cached + SReclaimable` وليس نموذجًا كاملًا
+  للذاكرة.
+- يختلف procfs بحسب النواة وبيئة العزل. وإن تعذّرت قراءته تحصل على 503 وليس على
+  بيانات مختلفة.
+- القياسات حسّاسة. وجّه `SYSMON_ADDR` إلى واجهة محددة واضبط قائمة أصول صريحة قبل
+  إتاحتها خارج localhost.
+- لا مصادقة ولا تحديد معدل ولا تسجيل للطلبات يتجاوز سجلات التشغيل والإيقاف
+  والأخطاء.
 
-internal/api
-├── يقيّد الطرق ويُخرج JSON ثابت الشكل
-├── يفرض قائمة أصول CORS الصريحة
-└── يعيد استجابة «غير متاح» صريحة عند فشل الجمع
-```
+## ما لا يفعله
 
-## التحقق
+- لا نقطة Prometheus ولا OpenMetrics.
+- لا مقاييس لكل نواة أو عملية أو قرص أو شبكة.
+- لا سجل تاريخي، بل اللقطة الحالية فقط.
+- لا ملف systemd ولا صورة حاوية.
+- لا TLS ولا مصادقة بالرمز.
+
+## الأداء
+
+يستغرق الطلب نحو 1.5 مللي ثانية (الوسيط 1.441 على 200 طلب من عميل واحد) وتستهلك
+الخدمة نحو 18 ميغابايت. الجهاز والطريقة في
+[docs/benchmarks.md](docs/benchmarks.md).
+
+## الاختبار
 
 ```sh
 test -z "$(gofmt -l .)"
-go mod tidy && git diff --exit-code -- go.mod go.sum
 go vet ./...
 go test -race -count=1 -coverprofile=coverage.out ./...
 go tool cover -func=coverage.out
 go build ./...
 ```
 
-نتيجة التشغيل على هذا الجهاز (2025-04-16، Go 1.27.4):
-
-```text
-ok  github.com/Sifr-Dev/procstatd/internal/api        88.8% تغطية
-ok  github.com/Sifr-Dev/procstatd/internal/telemetry  80.0% تغطية
-total: 73.4% من العبارات
-21 اختبارًا (9 لـ api و12 لـ telemetry) مع -race، 0 فشل
+```console
+$ go test -race -count=1 ./...
+ok  	github.com/Sifr-Dev/procstatd	1.012s
+ok  	github.com/Sifr-Dev/procstatd/internal/api	1.015s
+ok  	github.com/Sifr-Dev/procstatd/internal/telemetry	1.016s
 ```
 
-## استكشاف الأخطاء وإصلاحها
-
-| العَرَض | السبب | المعالجة |
-|---|---|---|
-| `usage_percent` دائمًا `null` مع `warming_up` | لا توجد عيّنة سابقة | اطلب `/api/sysmon` مرتين بفاصل زمني |
-| `status: counter_reset` | تراجعت عدّادات kernel (إعادة تشغيل أو تصفير) | تجاهل العيّنة وانتظر العيّنة التالية |
-| `503 telemetry_unavailable` | تعذّرت قراءة procfs | تحقق من الصلاحيات ووجود `/proc` أو من قيمة `SYSMON_PROC_ROOT` |
-| `listen on :8080` ثم خروج `1` | المنفذ مستخدم | غيّر `SYSMON_ADDR` |
-| خطأ عند الإقلاع في تحليل الأصول | قيمة `SYSMON_ALLOWED_ORIGINS` غير صالحة | استخدم أصولًا كاملة مثل `https://example.com` فقط |
-| المتصفح يحجب الطلب | الأصل غير مسموح | أضف الأصل صراحةً إلى `SYSMON_ALLOWED_ORIGINS` |
-| عدد العمليات يتغيّر بين طلبين | عمليات تُنشأ وتنتهي أثناء المسح | سلوك متوقّع، لا خطأ |
-
-## قيود معروفة
-
-- عملية في المقدمة فقط: لا daemonising ولا وحدة خدمة ولا TLS ولا جامع بعيد.
-- قياسات المعالج إجمالية فقط: لا لكل نواة، ولا لكل عملية، ولا أقراص أو شبكة.
-- استخدام المعالج يحتاج عيّنتين؛ أول استجابة بعد الإقلاع `warming_up` بالتصميم.
-- القياسات حسّاسة: اربط الخدمة بواجهة موثوقة واضبط قائمة أصول صريحة قبل
-  كشفها خارج localhost.
-- لا مصادقة ولا تحديد معدل ولا سجل طلبات يتجاوز سجلات الإقلاع والإيقاف والأخطاء.
-
-## التوثيق الإنجليزي
-
-- [README.md](README.md) — النظرة العامة والقدرات والقياسات والقيود.
-- [LICENSE](LICENSE) — رخصة MIT.
+23 اختبار Go مع كاشف السباقات، والتغطية 88.8% في `internal/api` و80.0% في
+`internal/telemetry` و74.4% إجمالًا. وتغطي اختبارات المجلدات التجريبية الفروق
+الصحيحة، وأول قراءة، والعدادات الثابتة، والتصفير الجزئي والسالبة، والمدخلات
+التالفة، واختفاء العمليات وأخطاء الصلاحيات، والأصول الدقيقة، وتقييد الطرق، وفشل
+الجمع. السجل في [docs/verification.md](docs/verification.md) والبنية في
+[docs/architecture.md](docs/architecture.md).
 
 ## الترخيص
 
-MIT. راجع [LICENSE](LICENSE).
+MIT، انظر [LICENSE](LICENSE).
 
 ---
 
 <p align="center">
   <img src="assets/negative-mark.svg" alt="علامة Negative" width="40" height="40"><br>
-  جزء من محفظة <strong>Negative</strong> · <a href="README.md">English</a>
+  <a href="README.md">English</a>
 </p>
 
 </div>
