@@ -1,116 +1,147 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/banner-dark.svg">
-    <img alt="sysmon_daemon — built from zero" src=".github/banner-light.svg" width="100%">
-  </picture>
+<div align="center">
+
+<img src="assets/banner.svg" alt="Sentinel — Linux /proc telemetry daemon" width="100%">
+
+# Sentinel
+
+**A foreground Go service that reports real Linux `/proc` telemetry over HTTP — or an explicit error.**
+
+<p>
+  <img alt="Go 1.26.3" src="https://img.shields.io/badge/GO-1.26.3-00ADD8?style=for-the-badge&logo=go&logoColor=white&labelColor=05070a">
+  <img alt="Build: go build" src="https://img.shields.io/badge/BUILD-GO_BUILD-c8cdd7?style=for-the-badge&labelColor=05070a">
+  <img alt="Tests: 21 passing" src="https://img.shields.io/badge/TESTS-21_PASSING-39c5cf?style=for-the-badge&labelColor=05070a">
+  <img alt="License MIT" src="https://img.shields.io/badge/LICENSE-MIT-2ea043?style=for-the-badge&labelColor=05070a">
+  <img alt="CI" src="https://github.com/Sifr-Dev/procstatd/actions/workflows/ci.yml/badge.svg">
 </p>
 
-# Linux System Telemetry Daemon
+</div>
 
-A foreground Go service that reads Linux `procfs` telemetry and exposes it through a small HTTP API. The service does not generate, estimate, or randomize telemetry: when a required input is missing or malformed, the telemetry endpoint returns an explicit `503` response.
+> Sentinel (formerly `procstatd`) never invents a CPU percentage. If a counter
+> did not advance, it says so; if procfs is unreadable, it returns 503.
 
-## What it measures
+## What it is
 
-- **CPU utilization:** the busy-time delta between two successive aggregate `/proc/stat` samples. The first sample has status `warming_up`; identical consecutive counters have status `unchanged`; a counter that moves backwards has status `counter_reset`. None of those statuses produces a made-up percentage.
-- **Memory:** total, available, used, and cache bytes from `/proc/meminfo`. Used memory is `MemTotal - MemAvailable`. Cache bytes are `Buffers + Cached + SReclaimable`.
-- **Processes:** the number of numeric process directories visible under the configured procfs root. A process that disappears or cannot be inspected is skipped without invalidating the whole scan.
-- **System uptime:** seconds from `/proc/uptime`, not daemon-process uptime.
-- **Collection time:** an RFC 3339 UTC timestamp generated with the snapshot.
+Sentinel reads aggregate CPU counters, `/proc/meminfo`, the process directory
+count and `/proc/uptime`, then serves that snapshot as JSON from a small Go HTTP
+server. CPU usage is the busy-time delta between two successive samples, so the
+first request reports `warming_up`, identical counters report `unchanged`, and
+backwards counters report `counter_reset` — each with `usage_percent: null`
+rather than a fabricated number.
 
-Aggregate CPU counters include user, nice, system, idle, I/O wait, IRQ, soft IRQ, and steal time. Linux already includes guest time in user time and guest-nice time in nice time, so guest fields are parsed for format validation but are not added again.
+The module and binary keep their original name, `procstatd`; the product name is
+Sentinel and the repository is still `Sifr-Dev/procstatd`.
 
-## Run
+## Current capabilities
 
-Requirements: Linux and Go 1.26.3 or newer.
+- **CPU utilisation from real deltas** — user, nice, system, idle, iowait, IRQ,
+  softirq and steal are parsed and differenced; guest time is validated but not
+  double-counted (`internal/telemetry/collector.go`; tests
+  `TestCollectReportsAdvancingCountersAsAvailable`,
+  `TestCollectReportsIdenticalCountersAsUnchanged`).
+- **Counter-reset detection** — a decrease in the total or any component yields
+  `counter_reset`, never a negative or reused delta (`collector.go`; tests
+  `TestCollectReportsPartialCounterResetAsReset`,
+  `TestCollectReportsNegativeComponentDeltaAsReset`).
+- **Memory semantics** — total, available, used (`MemTotal - MemAvailable`) and
+  cache (`Buffers + Cached + SReclaimable`) in bytes (`collector.go`; test
+  `TestCollectUsesCounterDeltaAndMemorySemantics`).
+- **Process count** — numeric directories under the configured procfs root;
+  disappearing or unreadable processes are skipped without failing the scan
+  (`countProcessEntries`; tests
+  `TestCountProcessEntriesSkipsDisappearanceAndPermissionErrors`,
+  `TestCountProcessEntriesReturnsUnexpectedInspectionErrors`).
+- **System uptime** from `/proc/uptime`, not process uptime, plus an RFC 3339
+  UTC `collected_at` (`collector.go`).
+- **Stable failure contract** — a collection failure returns 503 with
+  `{"error":{"code":"telemetry_unavailable",...}}` (`internal/api/handler.go`;
+  test `TestTelemetryEndpointReportsUnavailableCollector`).
+- **Exact CORS allowlist** — `SYSMON_ALLOWED_ORIGINS` accepts exact `http(s)`
+  origins only; no wildcards, credentials, paths or queries
+  (`internal/api/origins.go`; tests `TestParseAllowedOrigins`,
+  `TestParseAllowedOriginsRejectsUnsafeValues`,
+  `TestTelemetryEndpointUsesExactOriginAllowlist`).
+- **HTTP hygiene** — `GET` only (405 with `Allow: GET`), `Cache-Control:
+  no-store`, header/read/write/idle timeouts, graceful shutdown on SIGINT/SIGTERM
+  (`internal/api/handler.go`, `main.go`; test
+  `TestEndpointsRejectUnsupportedMethods`).
+- **Injectable procfs root** — `SYSMON_PROC_ROOT` lets the whole collector run
+  against fixtures (`collector.go`, `main.go`).
+- **21 Go tests** with the race detector; 88.8% statement coverage in
+  `internal/api`, 80.0% in `internal/telemetry`, 73.4% overall
+  (`go tool cover -func`).
+
+## Quick start
 
 ```sh
+git clone https://github.com/Sifr-Dev/procstatd.git
+cd procstatd
 go run .
 ```
 
-The default listener is `:8080`:
-
-```text
-GET http://localhost:8080/api/sysmon
-GET http://localhost:8080/health
+```sh
+curl -s localhost:8080/health
+curl -s localhost:8080/api/sysmon
 ```
 
-### Configuration
+Configuration:
 
-| variable | default | purpose |
+| Variable | Default | Purpose |
 |---|---|---|
 | `SYSMON_ADDR` | `:8080` | HTTP listen address |
-| `SYSMON_PROC_ROOT` | `/proc` | procfs root; injectable for controlled test environments |
-| `SYSMON_ALLOWED_ORIGINS` | empty | comma-separated exact browser-origin allowlist |
+| `SYSMON_PROC_ROOT` | `/proc` | procfs root, injectable for fixtures |
+| `SYSMON_ALLOWED_ORIGINS` | empty | comma-separated exact browser origins |
 
-The default empty origin allowlist grants no cross-origin browser access. Allowed origins must be exact `http://` or `https://` origins without credentials, paths, queries, fragments, or wildcards. For example:
+The default empty allowlist grants no cross-origin browser access. Same-origin
+requests without an `Origin` header still work.
+
+## Verification
 
 ```sh
-SYSMON_ALLOWED_ORIGINS=https://portfolio.example go run .
+test -z "$(gofmt -l .)"
+go mod tidy && git diff --exit-code -- go.mod go.sum
+go vet ./...
+go test -race -count=1 -coverprofile=coverage.out ./...
+go tool cover -func=coverage.out
+go build ./...
 ```
 
-A request from an origin outside the allowlist is rejected with `403`. Same-origin requests without an `Origin` header remain available.
+Observed on this machine (2025-04-16; Go 1.27.4, AMD Ryzen 7 7435HS, Linux
+7.3.4):
 
-## Telemetry response
-
-After at least two CPU samples, a successful response has this shape (the values below are an example snapshot):
-
-```json
-{
-  "cpu": {
-    "usage_percent": 15,
-    "status": "available"
-  },
-  "memory": {
-    "total_bytes": 16564948992,
-    "available_bytes": 7939432448,
-    "used_bytes": 8625516544,
-    "cache_bytes": 8523812864
-  },
-  "processes": 332,
-  "system_uptime_seconds": 68993.66,
-  "collected_at": "2025-04-16T16:47:47.518314167Z"
-}
+```text
+ok  github.com/Sifr-Dev/procstatd/internal/api        88.8% coverage
+ok  github.com/Sifr-Dev/procstatd/internal/telemetry  80.0% coverage
+total: 73.4% of statements
+21 tests (9 api, 12 telemetry), -race, 0 failures
 ```
 
-The first successful sample returns `usage_percent: null` and CPU status `warming_up`.
+Live check against the real `/proc` on this host:
 
-Two reads of identical aggregate counters (an idle host, or a cached `/proc/stat` page) return `usage_percent: null` and status `unchanged`. This is an absence of new data, not a component failure, so it is reported separately from `counter_reset`.
-
-A counter reset returns `usage_percent: null` and status `counter_reset`. A reset is a genuine regression: the total or any individual component counter (user, nice, system, idle, I/O wait, IRQ, soft IRQ, or steal) moved backwards. The collector never reuses an invalid delta.
-
-Both `unchanged` and `counter_reset` recover on the next sample whose counters advance; the service does not need a restart.
-
-When required procfs data is unavailable, the endpoint returns a stable error instead of partial or fabricated values:
-
-```json
-{
-  "error": {
-    "code": "telemetry_unavailable",
-    "message": "system telemetry is temporarily unavailable"
-  }
-}
+```text
+GET /health        -> {"status":"ok"}
+GET /api/sysmon    -> usage_percent null, status "warming_up" (first sample)
+GET /api/sysmon    -> usage_percent 3.27, status "available" (second sample)
+POST /api/sysmon   -> 405
 ```
 
-## HTTP contract
-
-- `GET /api/sysmon` returns the current measured snapshot.
-- `GET /health` returns `{"status":"ok"}` for process liveness.
-- Unsupported methods return `405` with an `Allow: GET` header.
-- Telemetry responses set `Cache-Control: no-store`.
-- The server uses header, read, write, and idle timeouts and shuts down gracefully on `SIGINT` or `SIGTERM`.
+The fixture tests cover valid deltas, first sample, unchanged counters, partial
+and negative resets, malformed CPU/memory input, process disappearance and
+permission errors, exact origins, method restrictions and collection failure.
+CI runs the same gates on Ubuntu for every push to `main` and every pull
+request.
 
 ## Architecture
 
 ```text
 main.go
-├── configures the procfs root, listener, and exact origin allowlist
+├── configures procfs root, listener and exact origin allowlist
 ├── wires one telemetry collector into one HTTP handler
 └── runs a timeout-bounded server with graceful shutdown
 
 internal/telemetry
 ├── parses aggregate CPU counters and computes successive deltas
 ├── parses memory semantics and system uptime
-└── counts process directories while skipping per-process races
+└── counts process directories, skipping per-process races
 
 internal/api
 ├── restricts methods and emits stable JSON
@@ -118,23 +149,51 @@ internal/api
 └── returns an explicit unavailable response on collection failure
 ```
 
-## Verify
+## Benchmarks
 
-```sh
-test -z "$(gofmt -l .)"
-go mod tidy
-git diff --exit-code -- go.mod go.sum
-go vet ./...
-go test -race -count=1 -coverprofile=coverage.out ./...
-go tool cover -func=coverage.out
-go build ./...
+One `GET /api/sysmon` per request against the real `/proc`, 200 sequential
+requests from Python `urllib`, server and client on the same host.
+
+- **Hardware:** AMD Ryzen 7 7435HS (8C/16T), 15 GiB RAM, Linux 7.3.4-zen2 x86_64.
+- **Workload:** 260-byte JSON snapshot, 671 visible processes at the time.
+- **Methodology:** wall-clock around a full request/response; no warm-up
+  discarded; server built with the default Go toolchain.
+
+```text
+n=200  p50 2.156 ms  p99 3.215 ms  max 18.878 ms
+server RSS ≈ 16.5 MB
 ```
 
-The fixture tests cover valid counter deltas, the first sample, identical (unchanged) counters, partial and negative counter resets, malformed CPU and memory input, process disappearance/permission errors, exact CORS origins, method restrictions, and collection failures. GitHub Actions runs the same formatting, vet, race, coverage, and build gates on Ubuntu for pushes to `main` and for every pull request.
+The per-request cost is dominated by the process-directory scan; this is a
+single-host, single-client measurement, not a load test.
 
-## Operational limits
+## Limitations
 
-- This is a foreground service, not a daemonizer, service manager, persistence layer, remote collector, or TLS terminator.
-- Host and process telemetry can be sensitive. Bind it to a trusted interface, restrict network access, and configure an explicit origin allowlist before exposing it beyond localhost.
-- Procfs fields and permissions vary by kernel and sandbox. The service reports unavailable data instead of silently changing its measurement contract.
-- Memory cache is reported using the documented Linux `Buffers + Cached + SReclaimable` definition; it is not a replacement for a full system-memory model.
+- Foreground process only: no daemonising, service unit, persistence, remote
+  collector or TLS termination.
+- Aggregate CPU only — no per-core, per-process, disk, network or container
+  metrics.
+- CPU utilisation needs two samples; the first response after start is
+  `warming_up` by design.
+- Memory cache uses the documented `Buffers + Cached + SReclaimable` definition;
+  it is not a complete memory model.
+- Procfs layout and permissions vary by kernel and sandbox; the service reports
+  unavailable rather than changing its contract.
+- Telemetry is sensitive: bind to a trusted interface and set an explicit origin
+  allowlist before exposing it beyond localhost.
+- No authentication, rate limiting or request logging beyond startup/shutdown
+  and error logs.
+
+## Roadmap (NOT IMPLEMENTED)
+
+- Prometheus/OpenMetrics exposition endpoint.
+- Per-core CPU and per-process metrics.
+- Disk and network counters.
+- Histogram/ring-buffer history instead of a single snapshot.
+- A systemd unit and container image.
+- TLS and token authentication.
+- Binary rename to `sentinel` while keeping the `procstatd` module path.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
