@@ -1,9 +1,13 @@
 {
-  "name": "procstatd",
-  "description": "Linux /proc telemetry daemon",
+  "name": "Sentinel",
+  "displayName": "Sentinel",
+  "repo": "procstatd",
+  "description": "Linux /proc telemetry daemon exposing CPU, memory, process count and uptime over HTTP",
+  "summary": "Reports measured procfs snapshots with explicit warming-up, unchanged and counter-reset states instead of fabricated CPU percentages.",
   "stack": [
     "go"
   ],
   "status": "active",
-  "primary_language": "Go"
+  "primary_language": "Go",
+  "license": "MIT"
 }
