@@ -16,20 +16,19 @@
 
 </div>
 
-> procstatd (formerly `procstatd`) never invents a CPU percentage. If a counter
+> procstatd never invents a CPU percentage. If a counter
 > did not advance, it says so; if procfs is unreadable, it returns 503.
 
 ## What it is
 
-procstatd reads aggregate CPU counters, `/proc/meminfo`, the process directory
+It reads aggregate CPU counters, `/proc/meminfo`, the process directory
 count and `/proc/uptime`, then serves that snapshot as JSON from a small Go HTTP
 server. CPU usage is the busy-time delta between two successive samples, so the
 first request reports `warming_up`, identical counters report `unchanged`, and
 backwards counters report `counter_reset` — each with `usage_percent: null`
 rather than a fabricated number.
 
-The module and binary keep their original name, `procstatd`; the product name is
-procstatd and the repository is still `Sifr-Dev/procstatd`.
+The module and binary are both named `procstatd`.
 
 ## Current capabilities
 
@@ -192,7 +191,6 @@ single-host, single-client measurement, not a load test.
 - Histogram/ring-buffer history instead of a single snapshot.
 - A systemd unit and container image.
 - TLS and token authentication.
-- Binary rename to `sentinel` while keeping the `procstatd` module path.
 
 ## License
 
