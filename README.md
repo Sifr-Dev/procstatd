@@ -19,6 +19,8 @@
 > procstatd never invents a CPU percentage. If a counter
 > did not advance, it says so; if procfs is unreadable, it returns 503.
 
+<p align="center"><a href="README.ar.md">العربية</a> · <strong>English</strong></p>
+
 ## What it is
 
 It reads aggregate CPU counters, `/proc/meminfo`, the process directory
@@ -195,3 +197,10 @@ single-host, single-client measurement, not a load test.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+---
+
+<p align="center">
+  <img src="assets/negative-mark.svg" alt="Negative mark" width="40" height="40"><br>
+  Part of the <strong>Negative</strong> portfolio · <a href="README.ar.md">العربية</a>
+</p>
