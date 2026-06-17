@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	defaultListenAddress = ":8080"
+	defaultListenAddress = "127.0.0.1:8080"
 	defaultProcRoot      = "/proc"
 	readHeaderTimeout    = 5 * time.Second
 	requestTimeout       = 10 * time.Second
