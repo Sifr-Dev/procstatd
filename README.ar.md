@@ -4,6 +4,14 @@
 
 # procstatd
 
+```text
+████  ████   ███   ████  ████ █████  ███  █████ ████
+█   █ █   █ █   █ █     █       █   █   █   █   █   █
+████  ████  █   █ █      ███    █   █████   █   █   █
+█     █  █  █   █ █         █   █   █   █   █   █   █
+█     █   █  ███   ████ ████    █   █   █   █   ████
+```
+
 **خدمة Go تعمل في المقدّمة وتعرض قياسات Linux الحقيقية من `/proc` عبر HTTP، أو خطأً صريحًا.**
 
 </div>
@@ -28,28 +36,35 @@ go run .
 
 اسم الوحدة والملف التنفيذي `procstatd`. وتحتاج Go ونظام Linux فقط، ولا شيء غير ذلك.
 
-## البدء السريع
+## شغّله
 
-```sh
-go run .
-curl -s localhost:8080/health
-curl -s localhost:8080/api/sysmon
-```
+ابدأ الخدمة بالأمر `./procstatd`، ثم اسألها من طرفية أخرى:
 
 ```console
 $ curl -s localhost:8080/health
 {"status":"ok"}
 
-$ curl -s localhost:8080/api/sysmon
-{"cpu":{"usage_percent":null,"status":"warming_up"},"memory":{"total_bytes":16564207616,"available_bytes":3308007424,"used_bytes":13256200192,"cache_bytes":3518943232},"processes":433,"system_uptime_seconds":100481,"collected_at":"2025-10-16T05:40:45.608749413Z"}
-
-$ curl -s localhost:8080/api/sysmon
-{"cpu":{"usage_percent":4.058338617628408,"status":"available"},"memory":{"total_bytes":16564207616,"available_bytes":3292856320,"used_bytes":13271351296,"cache_bytes":3518967808},"processes":429,"system_uptime_seconds":100482.01,"collected_at":"2025-10-16T05:40:46.617268632Z"}
+$ curl -s localhost:8080/api/sysmon | jq .
+{
+  "cpu": {
+    "usage_percent": 6.188451363592294,
+    "status": "available"
+  },
+  "memory": {
+    "total_bytes": 16564207616,
+    "available_bytes": 8650502144,
+    "used_bytes": 7913705472,
+    "cache_bytes": 4279017472
+  },
+  "processes": 540,
+  "system_uptime_seconds": 170135.31,
+  "collected_at": "2025-10-30T01:01:39.9110423Z"
+}
 ```
 
 يحتاج استخدام المعالج إلى قراءتين. أول استجابة بعد التشغيل تعرض `warming_up` مع
-`usage_percent: null`. وبعدها تحصل على نسبة مئوية، أو على إحدى الحالات التالية
-وقيمة النسبة فيها `null`:
+`usage_percent: null`، والكتلة أعلاه استجابة لاحقة. وبعدها تحصل على نسبة مئوية، أو
+على إحدى الحالات التالية وقيمة النسبة فيها `null`:
 
 | الحالة | المعنى |
 |---|---|
