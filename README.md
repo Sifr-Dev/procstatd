@@ -4,6 +4,14 @@
 
 # procstatd
 
+```text
+████  ████   ███   ████  ████ █████  ███  █████ ████
+█   █ █   █ █   █ █     █       █   █   █   █   █   █
+████  ████  █   █ █      ███    █   █████   █   █   █
+█     █  █  █   █ █         █   █   █   █   █   █   █
+█     █   █  ███   ████ ████    █   █   █   █   ████
+```
+
 **A foreground Go service that reports real Linux `/proc` telemetry over HTTP — or an explicit error.**
 
 <p>
@@ -34,28 +42,36 @@ go run .
 The module and the binary are both named `procstatd`. It needs a Go toolchain
 and Linux; there is nothing else to install.
 
-## Quick start
+## Run it
 
-```sh
-go run .
-curl -s localhost:8080/health
-curl -s localhost:8080/api/sysmon
-```
+Start the daemon with `./procstatd`, then ask it from another terminal:
 
 ```console
 $ curl -s localhost:8080/health
 {"status":"ok"}
 
-$ curl -s localhost:8080/api/sysmon
-{"cpu":{"usage_percent":null,"status":"warming_up"},"memory":{"total_bytes":16564207616,"available_bytes":3308007424,"used_bytes":13256200192,"cache_bytes":3518943232},"processes":433,"system_uptime_seconds":100481,"collected_at":"2025-10-16T05:40:45.608749413Z"}
-
-$ curl -s localhost:8080/api/sysmon
-{"cpu":{"usage_percent":4.058338617628408,"status":"available"},"memory":{"total_bytes":16564207616,"available_bytes":3292856320,"used_bytes":13271351296,"cache_bytes":3518967808},"processes":429,"system_uptime_seconds":100482.01,"collected_at":"2025-10-16T05:40:46.617268632Z"}
+$ curl -s localhost:8080/api/sysmon | jq .
+{
+  "cpu": {
+    "usage_percent": 6.188451363592294,
+    "status": "available"
+  },
+  "memory": {
+    "total_bytes": 16564207616,
+    "available_bytes": 8650502144,
+    "used_bytes": 7913705472,
+    "cache_bytes": 4279017472
+  },
+  "processes": 540,
+  "system_uptime_seconds": 170135.31,
+  "collected_at": "2025-10-30T01:01:39.9110423Z"
+}
 ```
 
 CPU usage needs two samples. The first response after start reports
-`warming_up` with `usage_percent: null`. After that you get a percentage, or one
-of these statuses, each with `usage_percent: null`:
+`warming_up` with `usage_percent: null`, and the block above is a later
+response. From then on you get a percentage, or one of these statuses, each with
+`usage_percent: null`:
 
 | Status | Meaning |
 |---|---|
