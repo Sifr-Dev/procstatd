@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/banner.svg" alt="procstatd — Linux /proc telemetry daemon" width="100%">
+<img src="assets/banner.svg" alt="procstatd: Linux /proc telemetry daemon" width="100%">
 
 # procstatd
 
@@ -12,7 +12,7 @@
 █     █   █  ███   ████ ████    █   █   █   █   ████
 ```
 
-**A foreground Go service that reports real Linux `/proc` telemetry over HTTP — or an explicit error.**
+**A foreground Go service that reports real Linux `/proc` telemetry over HTTP, or an explicit error.**
 
 <p>
   <img alt="Go 1.26.3" src="https://img.shields.io/badge/GO-1.26.3-00ADD8?style=for-the-badge&logo=go&logoColor=white&labelColor=05070a">
