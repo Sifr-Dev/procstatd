@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/banner.svg" alt="procstatd — خادم قياسات Linux من /proc" width="100%">
+<img src="assets/banner.svg" alt="procstatd: خادم قياسات Linux من /proc" width="100%">
 
 # procstatd
 
@@ -122,7 +122,7 @@ $ curl -s localhost:8080/api/sysmon | jq .
 ## الأداء
 
 يستغرق الطلب نحو 1.5 مللي ثانية (الوسيط 1.441 على 200 طلب من عميل واحد) وتستهلك
-الخدمة نحو 18 ميغابايت. الجهاز والطريقة في
+الخدمة نحو 18 ميغابايت. العتاد والطريقة في
 [docs/benchmarks.md](docs/benchmarks.md).
 
 ## الاختبار
