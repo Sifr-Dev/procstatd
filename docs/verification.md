@@ -2,68 +2,112 @@
 
 ## Gates
 
+Run from the repository root on Linux 7.3.6 with Go 1.27.4:
+
 ```console
 $ test -z "$(gofmt -l .)"
-$ go vet ./...
-$ go test -race -count=1 ./...
-ok  	github.com/Sifr-Dev/procstatd	1.012s
-ok  	github.com/Sifr-Dev/procstatd/internal/api	1.015s
-ok  	github.com/Sifr-Dev/procstatd/internal/telemetry	1.016s
 $ go build ./...
-```
-
-CI (`.github/workflows/ci.yml`) runs gofmt, `go vet`, the race tests and the
-build on Ubuntu for every push to `main` and every pull request.
-
-## Coverage
-
-```console
+$ go vet ./...
 $ go test -race -count=1 -coverprofile=coverage.out ./...
 ok  	github.com/Sifr-Dev/procstatd	1.014s	coverage: 8.6% of statements
-ok  	github.com/Sifr-Dev/procstatd/internal/api	1.017s	coverage: 88.8% of statements
-ok  	github.com/Sifr-Dev/procstatd/internal/telemetry	1.020s	coverage: 80.0% of statements
+ok  	github.com/Sifr-Dev/procstatd/internal/api	1.016s	coverage: 88.8% of statements
+ok  	github.com/Sifr-Dev/procstatd/internal/telemetry	1.031s	coverage: 80.0% of statements
 $ go tool cover -func=coverage.out | tail -1
 total:									(statements)		74.4%
 ```
 
-`main` is a thin wrapper around `run`, so its coverage is small by design; the
-listen-address tests cover the part that decides where the server binds.
+`gofmt` lists no files, and `go build` and `go vet` produce no output. The
+module has no third-party dependencies, so there is no download step.
 
-## The 23 tests
+CI (`.github/workflows/ci.yml`) runs the same checks on Ubuntu for every push to
+`main` and every pull request: formatting, `go mod tidy` with a clean-tree
+check, vet, race tests with a coverage profile, the coverage report and the
+build.
 
-`internal/telemetry` (12 tests) drives the collector against fixture procfs
-trees: advancing counters, identical counters, a partial counter reset, a
-negative component delta, memory semantics, malformed CPU and memory input,
-process disappearance and permission errors, and uptime parsing.
+## Test inventory
 
-`internal/api` (9 tests) covers method restrictions, the 503 response for an
-unavailable collector, the exact origin allowlist, rejection of unsafe origin
-values, response headers, and the handler's JSON shape.
+`go test -race -count=1 -v ./...` runs 24 test functions and 21 subtests, for 45
+test runs:
 
-The root package (2 tests) checks that the default listen address is loopback on
-port 8080 and can be overridden by `SYSMON_ADDR`. The loopback check binds the
-same host on an ephemeral port, so it does not depend on 8080 being free.
+| Package | Test functions | Subtests |
+|---|---:|---:|
+| `internal/telemetry` | 13 | 7 |
+| `internal/api` | 9 | 14 |
+| root (`main`) | 2 | 0 |
 
-## Live check
+`internal/telemetry` has 12 fixture tests and one live procfs test. The fixture
+tests build a temporary procfs tree and drive `Collect` through:
 
-```console
-$ go run .
-{"time":"2025-10-16T07:40:43.877403342+02:00","level":"INFO","msg":"system telemetry daemon listening","address":"127.0.0.1:8080"}
+- an advancing sample, including the first-sample `warming_up` state, the CPU
+  delta, memory arithmetic, the process count and uptime;
+- identical counters across consecutive samples and recovery on the next
+  advancing sample;
+- a total counter that moves backwards, a single component that moves backwards
+  while the total grows, and a partial reset that is followed by recovery;
+- a negative user delta while the total and busy time both grow;
+- malformed CPU counters and a missing `MemAvailable`;
+- a missing procfs root;
+- numeric and non-numeric process entries, process disappearance, permission
+  errors and unexpected inspection errors.
 
-$ curl -s localhost:8080/health
-{"status":"ok"}
+`internal/api` drives the handler with a stub collector and covers:
 
-$ curl -s localhost:8080/api/sysmon
-{"cpu":{"usage_percent":null,"status":"warming_up"},"memory":{"total_bytes":16564207616,"available_bytes":3308007424,"used_bytes":13256200192,"cache_bytes":3518943232},"processes":433,"system_uptime_seconds":100481,"collected_at":"2025-10-16T05:40:45.608749413Z"}
+- the snapshot JSON, `Content-Type`, `Cache-Control` and the default absence of
+  `Access-Control-Allow-Origin`;
+- the exact origin allowlist, `Vary: Origin`, blocked origins and preflight;
+- preflight without an origin and preflight for a method other than `GET`;
+- an unavailable collector producing `503`, a stable error code and no leak of
+  the internal error text;
+- `405` with `Allow: GET` on both routes;
+- `/health`;
+- origin parsing, including wildcards, credentials, paths, queries, fragments
+  and empty entries;
+- explicit JSON `null` for the three non-measuring CPU statuses.
 
-$ curl -s localhost:8080/api/sysmon
-{"cpu":{"usage_percent":4.058338617628408,"status":"available"},"memory":{"total_bytes":16564207616,"available_bytes":3292856320,"used_bytes":13271351296,"cache_bytes":3518967808},"processes":429,"system_uptime_seconds":100482.01,"collected_at":"2025-10-16T05:40:46.617268632Z"}
+The root package checks that the default listen address is loopback on port
+8080, that `SYSMON_ADDR` overrides it, and that the default host can actually be
+bound on an ephemeral port.
 
-$ curl -si -X POST localhost:8080/api/sysmon | head -3
-HTTP/1.1 405 Method Not Allowed
-Allow: GET
-Cache-Control: no-store
-```
+## Live procfs
 
-The first sample is `warming_up` with a null percentage, the second one is a
-real figure from the counter delta, and a POST is refused with `Allow: GET`.
+`TestCollectLiveProc` reads the host `/proc` when the test process can see
+`stat`, `meminfo` and `uptime`, and skips otherwise. It passes on the host used
+for verification. It checks the current kernel's aggregate CPU line, the memory
+fields and their byte conversion, a positive process count, a positive uptime, a
+UTC timestamp, and a second sample whose status is `available` with a percentage
+in range, `unchanged` with a null percentage, or `counter_reset` with a null
+percentage.
+
+The live test is an integration check, not a fixture. It runs on the Linux CI
+runner. Benchmarks in `internal/telemetry/benchmark_test.go` also read the live
+procfs and skip when it is unavailable; they are not part of the test run.
+
+## Not tested against a real kernel
+
+The following behaviours are covered only by fixtures, or not covered:
+
+- CPU counter resets and CPU hotplug on a running host. The reset path is
+  exercised with synthetic counters, not by rebooting or offlining a CPU.
+- Permission failures on `/proc/stat`, `/proc/meminfo` or `/proc/uptime`, and
+  `hidepid=1` or `hidepid=2` mounts.
+- PID namespaces, mount namespaces, cgroup namespaces, lxcfs and container
+  runtimes.
+- Mid-file I/O errors, truncated procfs files, and a `meminfo` with an
+  unsupported unit on a real kernel.
+- Counter widths near the `uint64` limit and 32-bit kernel builds.
+- Concurrent clients against a live collector. The collector mutex is in the
+  design and the race detector runs the suite, but no test issues overlapping
+  requests.
+- HTTP read and write timeouts, shutdown draining and listener failure in a
+  running process. The root tests cover address selection only.
+- Malformed inputs beyond the cases listed above, and fuzzing of the parsers.
+- Load, sustained request rates and memory growth over time.
+
+## Coverage
+
+`main` reports 8.6 percent because `main` and `run` are thin process wiring and
+are not invoked by the tests. The listen-address decision they depend on is
+tested directly. `internal/api` is at 88.8 percent and `internal/telemetry` at
+80.0 percent. The remaining uncovered lines are the `run` and `main` wiring, the
+logger option, parts of CORS preflight and response encoding, and parser branches
+for overflow, an unsupported memory unit and a malformed uptime.
