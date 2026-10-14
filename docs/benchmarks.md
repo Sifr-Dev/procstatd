@@ -35,6 +35,8 @@ BenchmarkCountProcessesRealProc-16    	    1770	   1388740 ns/op	  246587 B/op	 
 BenchmarkCountProcessesRealProc-16    	    1720	   1389140 ns/op	  246992 B/op	    3540 allocs/op
 BenchmarkCountProcessesRealProc-16    	    1768	   1389773 ns/op	  246480 B/op	    3533 allocs/op
 BenchmarkCountProcessesRealProc-16    	    1726	   1362958 ns/op	  245946 B/op	    3525 allocs/op
+PASS
+ok  	github.com/Sifr-Dev/procstatd/internal/telemetry	25.249s
 ```
 
 Medians over the five runs:
