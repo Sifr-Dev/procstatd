@@ -205,6 +205,9 @@ The detailed account is in [docs/limits.md](docs/limits.md), the collector and
 HTTP design in [docs/architecture.md](docs/architecture.md), and the test record
 in [docs/verification.md](docs/verification.md).
 
+The same pages in Arabic live in [docs/ar/](docs/ar/), one page per English
+page.
+
 ## Testing
 
 ```sh
