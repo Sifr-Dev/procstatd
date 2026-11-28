@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="assets/banner.svg" alt="Sentinel — Linux /proc telemetry daemon" width="100%">
+<img src="assets/banner.svg" alt="procstatd — Linux /proc telemetry daemon" width="100%">
 
-# Sentinel
+# procstatd
 
 **A foreground Go service that reports real Linux `/proc` telemetry over HTTP — or an explicit error.**
 
@@ -16,12 +16,12 @@
 
 </div>
 
-> Sentinel (formerly `procstatd`) never invents a CPU percentage. If a counter
+> procstatd (formerly `procstatd`) never invents a CPU percentage. If a counter
 > did not advance, it says so; if procfs is unreadable, it returns 503.
 
 ## What it is
 
-Sentinel reads aggregate CPU counters, `/proc/meminfo`, the process directory
+procstatd reads aggregate CPU counters, `/proc/meminfo`, the process directory
 count and `/proc/uptime`, then serves that snapshot as JSON from a small Go HTTP
 server. CPU usage is the busy-time delta between two successive samples, so the
 first request reports `warming_up`, identical counters report `unchanged`, and
@@ -29,7 +29,7 @@ backwards counters report `counter_reset` — each with `usage_percent: null`
 rather than a fabricated number.
 
 The module and binary keep their original name, `procstatd`; the product name is
-Sentinel and the repository is still `Sifr-Dev/procstatd`.
+procstatd and the repository is still `Sifr-Dev/procstatd`.
 
 ## Current capabilities
 
