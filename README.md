@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="assets/banner.svg" alt="procstatd: Linux /proc telemetry daemon" width="100%">
-
 # procstatd
+
+<p align="center"><img src="assets/brand/product.svg" alt="procstatd" width="64" height="64"></p>
 
 ```text
 ████  ████   ███   ████  ████ █████  ███  █████ ████
@@ -232,13 +232,8 @@ negative resets, malformed input, process disappearance and permission errors,
 exact origins, method restrictions and collection failure. What is not covered
 against a real kernel is listed in [docs/verification.md](docs/verification.md).
 
+<p align="center"><picture><source media="(prefers-color-scheme: light)" srcset="assets/brand/lockup-horizontal-light.svg"><img src="assets/brand/lockup-horizontal-dark.svg" alt="Sifr" width="240"></picture><br><sub><a href="https://sifr.is-a.dev/p/procstatd/">procstatd</a> · part of <a href="https://sifr.is-a.dev">Sifr</a></sub></p>
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
-
----
-
-<p align="center">
-  <img src="assets/mark.svg" alt="Sifr mark" width="40" height="40"><br>
-  <a href="README.ar.md">العربية</a>
-</p>
