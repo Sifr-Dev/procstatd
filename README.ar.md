@@ -22,108 +22,184 @@
 
 <div dir="rtl" align="right">
 
-خدمة Linux صغيرة تعرض أرقامًا حقيقية للمعالج والذاكرة وعدد العمليات ومدة التشغيل من
-`/proc` بصيغة JSON عبر HTTP. وإن تعذّر قياس رقم ما، تقول ذلك بدل أن تخمّنه.
+تقرأ procstatd نظام ملفات العمليات في النواة عند كل طلب، وتعيد لقطة JSON واحدة
+لانشغال المعالج الكلي والذاكرة وعدد العمليات ومدة تشغيل النظام. كل رقم يُقاس في
+الطلب نفسه الذي يعيده. وإذا غاب مدخل أو تعذّرت قراءته، يعيد المسار خطأً صريحًا
+بدل قيمة مختلقة.
+
+## ما تقيسه
+
+| الحقل | المصدر | طريقة الحساب |
+|---|---|---|
+| `cpu.usage_percent` | السطر `cpu` المجمّع في `/proc/stat` | وقت الانشغال مقسومًا على الوقت الكلي بين طلبين متتاليين |
+| `memory.total_bytes` | `MemTotal` في `/proc/meminfo` | القيمة محوّلة من KiB إلى بايت |
+| `memory.available_bytes` | `MemAvailable` في `/proc/meminfo` | القيمة محوّلة من KiB إلى بايت |
+| `memory.used_bytes` | الحقلان السابقان | `MemTotal - MemAvailable` |
+| `memory.cache_bytes` | `/proc/meminfo` | `Buffers + Cached + SReclaimable` محوّلة من KiB إلى بايت |
+| `processes` | المجلدات تحت `/proc` | أسماء المجلدات الرقمية غير `0` |
+| `system_uptime_seconds` | `/proc/uptime` | الحقل الأول |
+| `collected_at` | ساعة النظام | بداية الجمع، بتوقيت UTC وصيغة RFC 3339 بالنانو ثانية |
+
+يُقرأ سطر المعالج كحقول user وnice وsystem وidle وiowait وirq وsoftirq
+وsteal. ووقت الضيوف محسوب أصلًا داخل user في Linux، لذلك يُقرأ guest
+وguest_nice ولا يُضافان مرة ثانية. ووقت الانشغال هو الوقت الكلي ناقص idle
+وiowait.
+
+نسبة المعالج فرق بين قراءتين، لذلك لا تحمل أول لقطة نسبة:
+
+| `cpu.status` | `usage_percent` | المعنى |
+|---|---|---|
+| `warming_up` | `null` | أول قراءة، ولا توجد عدّادات سابقة للمقارنة |
+| `available` | رقم من 0 إلى 100 | أنتجت القراءتان فرقًا صالحًا |
+| `unchanged` | `null` | كل العدّادات متطابقة، فلم يمر وقت بين القراءتين |
+| `counter_reset` | `null` | تراجع عدّاد إلى الوراء، فيُهمل الفرق |
 
 ## التثبيت
 
 ```sh
-git clone https://github.com/Sifr-Dev/procstatd.git
-cd procstatd
-go build ./...
-go run .
+go install github.com/Sifr-Dev/procstatd@latest
 ```
 
-اسم الوحدة والملف التنفيذي `procstatd`. وتحتاج Go ونظام Linux فقط، ولا شيء غير ذلك.
+يُثبَّت الملف التنفيذي باسم `procstatd` في `$(go env GOPATH)/bin`. ويحتاج
+البناء إلى Go 1.26.3 أو أحدث، ويحتاج التشغيل إلى Linux. لا توجد حزمة في سجل
+ولا وحدة خدمة جاهزة.
 
-## شغّله
+## البدء السريع
 
-ابدأ الخدمة بالأمر `./procstatd`، ثم اسألها من طرفية أخرى:
+سُجّلت المخرجات التالية على Linux 7.3.6 مع Go 1.27.4. ويُستخدم المنفذ 18080
+عبر `SYSMON_ADDR`، والافتراضي هو `127.0.0.1:8080`.
 
 ```console
-$ curl -s localhost:8080/health
-{"status":"ok"}
-
-$ curl -s localhost:8080/api/sysmon | jq .
-{
-  "cpu": {
-    "usage_percent": 6.188451363592294,
-    "status": "available"
-  },
-  "memory": {
-    "total_bytes": 16564207616,
-    "available_bytes": 8650502144,
-    "used_bytes": 7913705472,
-    "cache_bytes": 4279017472
-  },
-  "processes": 540,
-  "system_uptime_seconds": 170135.31,
-  "collected_at": "2026-12-02T01:01:39.9110423Z"
-}
+$ go install github.com/Sifr-Dev/procstatd@latest
+$ SYSMON_ADDR=127.0.0.1:18080 "$(go env GOPATH)/bin/procstatd"
+{"time":"2026-12-02T07:23:17.474664349+02:00","level":"INFO","msg":"system telemetry daemon listening","address":"127.0.0.1:18080"}
 ```
 
-يحتاج استخدام المعالج إلى قراءتين. أول استجابة بعد التشغيل تعرض `warming_up` مع
-`usage_percent: null`، والكتلة أعلاه استجابة لاحقة. وبعدها تحصل على نسبة مئوية، أو
-على إحدى الحالات التالية وقيمة النسبة فيها `null`:
+ثم اسألها من طرفية أخرى:
 
-| الحالة | المعنى |
-|---|---|
-| `warming_up` | أول قراءة، ولا شيء للمقارنة معه بعد |
-| `unchanged` | لم تتحرك العدادات منذ الطلب السابق |
-| `counter_reset` | رجع عدّاد إلى الوراء (إعادة تشغيل أو تصفير) |
+```console
+$ curl -s -i http://127.0.0.1:18080/health
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+Date: Wed, 02 Dec 2026 05:23:18 GMT
+Content-Length: 15
 
-وإذا تعذّرت قراءة `/proc` تكون الاستجابة HTTP 503 مع
-`{"error":{"code":"telemetry_unavailable",...}}`.
+{"status":"ok"}
 
-## ما الذي تعرضه
+$ curl -s -i http://127.0.0.1:18080/api/sysmon
+HTTP/1.1 200 OK
+Cache-Control: no-store
+Content-Type: application/json; charset=utf-8
+Date: Wed, 02 Dec 2026 05:23:18 GMT
+Content-Length: 266
 
-- نسبة انشغال المعالج بين قراءتين، لكل الأنوية معًا.
-- الذاكرة بالبايت: الكلية والمتاحة والمستخدمة (`MemTotal - MemAvailable`)
-  والمخزّنة مؤقتًا (`Buffers + Cached + SReclaimable`).
-- عدد العمليات.
-- مدة تشغيل النظام ووقت الجمع بتوقيت UTC بصيغة RFC 3339.
+{"cpu":{"usage_percent":null,"status":"warming_up"},"memory":{"total_bytes":16564207616,"available_bytes":9321992192,"used_bytes":7242215424,"cache_bytes":8070709248},"processes":1508,"system_uptime_seconds":185833.57,"collected_at":"2026-12-02T05:23:18.174723524Z"}
+
+$ curl -s -i http://127.0.0.1:18080/api/sysmon
+HTTP/1.1 200 OK
+Cache-Control: no-store
+Content-Type: application/json; charset=utf-8
+Date: Wed, 02 Dec 2026 05:23:18 GMT
+Content-Length: 279
+
+{"cpu":{"usage_percent":10.301507537688442,"status":"available"},"memory":{"total_bytes":16564207616,"available_bytes":9321762816,"used_bytes":7242444800,"cache_bytes":8071663616},"processes":1508,"system_uptime_seconds":185834.09,"collected_at":"2026-12-02T05:23:18.687271914Z"}
+```
+
+يهيّئ الطلب الأول عدّادات المعالج. ويعيد كل طلب بعده نسبة مئوية، أو
+`unchanged`، أو `counter_reset`.
+
+## واجهة HTTP
+
+| المسار | الطريقة | الاستجابة |
+|---|---|---|
+| `/health` | `GET` | `200 {"status":"ok"}` دون قراءة procfs |
+| `/api/sysmon` | `GET` | `200` مع اللقطة |
+| `/api/sysmon` | `OPTIONS` | `204` لأصل متصفح مسموح، و`405` بلا أصل أو بطريقة غير GET، و`403` لأصل محجوب |
+| أي مسار | طرق أخرى | `405` مع `Allow: GET` |
+
+يضع `/api/sysmon` الرأس `Cache-Control: no-store`. ولا يخدم طلب متصفح من أصل
+آخر ما لم يطابق رأس `Origin` القائمة الدقيقة. والطلبات التي لا تحمل `Origin`،
+ومنها `curl`، لا تخضع لهذا الفحص.
+
+```console
+$ curl -s -i -X POST http://127.0.0.1:18080/api/sysmon
+HTTP/1.1 405 Method Not Allowed
+Allow: GET
+Cache-Control: no-store
+Content-Type: application/json; charset=utf-8
+Date: Wed, 02 Dec 2026 05:23:18 GMT
+Content-Length: 70
+
+{"error":{"code":"method_not_allowed","message":"method not allowed"}}
+```
 
 ## الإعدادات
 
 | المتغير | الافتراضي | وظيفته |
 |---|---|---|
 | `SYSMON_ADDR` | `127.0.0.1:8080` | عنوان الاستماع |
-| `SYSMON_PROC_ROOT` | `/proc` | مكان قراءة procfs، استخدم مجلد اختبار للفحص |
-| `SYSMON_ALLOWED_ORIGINS` | فارغ | أصول المتصفح المسموح بها لـ CORS، مفصولة بفواصل ودون رموز بدل |
+| `SYSMON_PROC_ROOT` | `/proc` | جذر procfs، مفيد للمجلدات التجريبية والاختبار |
+| `SYSMON_ALLOWED_ORIGINS` | فارغ | أصول دقيقة مفصولة بفواصل، مثل `https://example.com` |
 
-العنوان الافتراضي على loopback فقط، فالتشغيل الافتراضي لا يعرّض القياسات للشبكة.
-ومع القائمة الافتراضية الفارغة تُحجب صفحات المتصفح من أصول أخرى، بينما تعمل
-الطلبات من الأصل نفسه والعملاء غير المتصفحات.
+يجب أن يتضمن الأصل المخطط والمضيف، وألا يحوي رموز بدل أو بيانات اعتماد أو
+مسارًا أو استعلامًا أو جزءًا. ومع القائمة الفارغة لا يُسمح لأي أصل آخر بقراءة
+الاستجابة من المتصفح.
 
-الطريقة `GET` فقط، وغيرها يعطي 405 مع `Allow: GET`. والاستجابات تحمل
-`Cache-Control: no-store`، وتتوقف الخدمة بسلاسة عند SIGINT وSIGTERM.
+## عند غياب ملف
 
-## الحدود
+كل مدخل مطلوب. وإذا تعذّر فتح `/proc/stat` أو `/proc/meminfo` أو
+`/proc/uptime` أو تحليله، يعيد `/api/sysmon` الحالة `503` مع
+`telemetry_unavailable`. ويُكتب الخطأ التفصيلي في سجل العملية لا في الاستجابة.
+ويبقى `/health` عند `200` لأنه لا يقرأ procfs.
 
-- تعمل في المقدّمة فقط. لا ملف خدمة ولا حاوية ولا TLS ولا جامع بعيد.
-- المعالج بالمجموع فقط. لا مقاييس لكل نواة أو عملية أو قرص أو شبكة أو حاويات.
-- رقم الذاكرة المؤقتة هو `Buffers + Cached + SReclaimable` وليس نموذجًا كاملًا
-  للذاكرة.
-- يختلف procfs بحسب النواة وبيئة العزل. وإن تعذّرت قراءته تحصل على 503 وليس على
-  بيانات مختلفة.
-- القياسات حسّاسة. وجّه `SYSMON_ADDR` إلى واجهة محددة واضبط قائمة أصول صريحة قبل
-  إتاحتها خارج localhost.
-- لا مصادقة ولا تحديد معدل ولا تسجيل للطلبات يتجاوز سجلات التشغيل والإيقاف
-  والأخطاء.
+```console
+$ SYSMON_ADDR=127.0.0.1:18081 SYSMON_PROC_ROOT=/nonexistent/proc "$(go env GOPATH)/bin/procstatd"
+{"time":"2026-12-02T07:02:07.387347276+02:00","level":"INFO","msg":"system telemetry daemon listening","address":"127.0.0.1:18081"}
 
-## ما لا يفعله
+$ curl -s http://127.0.0.1:18081/health
+{"status":"ok"}
 
-- لا نقطة Prometheus ولا OpenMetrics.
-- لا مقاييس لكل نواة أو عملية أو قرص أو شبكة.
-- لا سجل تاريخي، بل اللقطة الحالية فقط.
-- لا ملف systemd ولا صورة حاوية.
-- لا TLS ولا مصادقة بالرمز.
+$ curl -s -i http://127.0.0.1:18081/api/sysmon
+HTTP/1.1 503 Service Unavailable
+Cache-Control: no-store
+Content-Type: application/json; charset=utf-8
+Date: Wed, 02 Dec 2026 05:02:07 GMT
+Content-Length: 98
+
+{"error":{"code":"telemetry_unavailable","message":"system telemetry is temporarily unavailable"}}
+```
+
+يسجّل السجل `read CPU counters: open /nonexistent/proc/stat: no such file or
+directory`. ويؤدي غياب `MemAvailable` أو عدّاد تالف أو مدة تشغيل ليست رقمًا
+منتهيًا إلى النتيجة نفسها.
 
 ## الأداء
 
-يستغرق الطلب نحو 1.5 مللي ثانية (الوسيط 1.441 على 200 طلب من عميل واحد) وتستهلك
-الخدمة نحو 18 ميغابايت. العتاد والطريقة في
-[docs/benchmarks.md](docs/benchmarks.md).
+استغرق جمع لقطة واحدة من `/proc` الحقيقي وسيطًا **1.447 مللي ثانية** عند 671
+عملية ظاهرة، واستغرق مسح مجلدات العمليات **1.389 مللي ثانية**، أي 96 بالمئة
+منه. وفي تشغيل سابق عند 457 إلى 464 عملية كان الوسيط **0.997 مللي ثانية**.
+وقاس حلقة من 200 طلب وسيطًا **2.159 مللي ثانية** (p99 عند 8.654 مللي ثانية)
+عند 568 إلى 571 عملية. ويتغير الرقم مع عدد العمليات وحمل الجهاز، والطريقة وكل
+التشغيلات في [docs/benchmarks.md](docs/benchmarks.md).
+
+## الحدود
+
+- **Linux فقط وقت التشغيل.** الجامع يقرأ procfs. وعلى نظام آخر تبدأ العملية
+  وتعيد `503` من `/api/sysmon`.
+- **لا يقرأ cgroups.** يقرأ `/proc` لا `/sys/fs/cgroup`. ولا تُطبَّق حدود
+  cgroup v1 أو v2، لذلك قد تعرض حاوية بلا procfs مثبت عبر lxcfs ذاكرة المضيف
+  ومعالجه.
+- **لا يكتشف الحاويات.** تتبع القيم مساحات الأسماء وتركيب procfs التي تراها
+  العملية. فعدد العمليات يتبع مساحة أسماء PIDs، بينما لا يتبعها المعالج
+  والذاكرة في الغالب.
+- **المعالج مجمّع فقط.** لا مقاييس لكل نواة أو عملية أو قرص أو شبكة.
+- **الذاكرة المؤقتة مجموع، وليست نموذجًا كاملًا للذاكرة.**
+- **يعمل في المقدّمة فقط.** لا TLS ولا مصادقة ولا تحديد معدل ولا سجل تاريخي
+  ولا نقطة Prometheus ولا وحدة systemd ولا صورة حاوية.
+
+التفصيل في [docs/limits.md](docs/limits.md)، وتصميم الجامع وواجهة HTTP في
+[docs/architecture.md](docs/architecture.md)، وسجل الاختبار في
+[docs/verification.md](docs/verification.md).
 
 ## الاختبار
 
@@ -137,17 +213,20 @@ go build ./...
 
 ```console
 $ go test -race -count=1 ./...
-ok  	github.com/Sifr-Dev/procstatd	1.012s
-ok  	github.com/Sifr-Dev/procstatd/internal/api	1.015s
-ok  	github.com/Sifr-Dev/procstatd/internal/telemetry	1.016s
+ok  	github.com/Sifr-Dev/procstatd	1.009s
+ok  	github.com/Sifr-Dev/procstatd/internal/api	1.013s
+ok  	github.com/Sifr-Dev/procstatd/internal/telemetry	1.025s
+$ go tool cover -func=coverage.out | tail -1
+total:									(statements)		74.4%
 ```
 
-23 اختبار Go مع كاشف السباقات، والتغطية 88.8% في `internal/api` و80.0% في
-`internal/telemetry` و74.4% إجمالًا. وتغطي اختبارات المجلدات التجريبية الفروق
-الصحيحة، وأول قراءة، والعدادات الثابتة، والتصفير الجزئي والسالبة، والمدخلات
-التالفة، واختفاء العمليات وأخطاء الصلاحيات، والأصول الدقيقة، وتقييد الطرق، وفشل
-الجمع. السجل في [docs/verification.md](docs/verification.md) والبنية في
-[docs/architecture.md](docs/architecture.md).
+24 دالة اختبار و21 اختبارًا فرعيًا مع كاشف السباقات. والتغطية 88.8 بالمئة في
+`internal/api` و80.0 بالمئة في `internal/telemetry` و74.4 بالمئة إجمالًا.
+ويعمل اختبار `/proc` الحقيقي على Linux ويتخطى نفسه حين يتعذّر الوصول إلى
+procfs. وتغطي الاختبارات التجريبية الفروق الصالحة، والعدّادات المتطابقة،
+والتصفير الجزئي والسلبي، والمدخلات التالفة، واختفاء العمليات وأخطاء
+الصلاحيات، والأصول الدقيقة، وتقييد الطرق، وفشل الجمع. وما لم يُغطَّ ضد نواة
+حقيقية مذكور في [docs/verification.md](docs/verification.md).
 
 ## الترخيص
 
