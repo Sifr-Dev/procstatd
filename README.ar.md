@@ -201,6 +201,8 @@ directory`. ويؤدي غياب `MemAvailable` أو عدّاد تالف أو م�
 [docs/architecture.md](docs/architecture.md)، وسجل الاختبار في
 [docs/verification.md](docs/verification.md).
 
+وهذه الصفحات نفسها بالعربية في [docs/ar/](docs/ar/)، صفحة لكل صفحة إنجليزية.
+
 ## الاختبار
 
 ```sh
