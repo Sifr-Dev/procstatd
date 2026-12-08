@@ -1,4 +1,5 @@
 # Benchmarks
+
 **English** | [العربية](ar/benchmarks.md)
 
 Two measurements: the cost of one collector scrape, and the round trip of one

@@ -1,4 +1,5 @@
 # Architecture
+
 **English** | [العربية](ar/architecture.md)
 
 procstatd is one Go process with three layers: a parser package over procfs, an
