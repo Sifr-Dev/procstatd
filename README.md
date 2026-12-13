@@ -186,28 +186,6 @@ measured a median **2.159 ms** (p99 8.654 ms) at 568 to 571 processes. The sprea
 follows process count and machine load; the method and every run are in
 [docs/benchmarks.md](docs/benchmarks.md).
 
-## Limits
-
-- **Linux only at runtime.** The collector reads procfs. On another system the
-  process starts and returns `503` for `/api/sysmon`.
-- **No cgroup awareness.** It reads `/proc`, not `/sys/fs/cgroup`. cgroup v1 and
-  v2 limits are not applied, so a container without an lxcfs-mounted procfs can
-  report host CPU and memory.
-- **No container detection.** The values follow the namespaces and procfs mount
-  the process can see. Process count follows the PID namespace; CPU and memory
-  often do not.
-- **Aggregate CPU only.** No per-core, per-process, disk or network counters.
-- **Cache is a sum, not a full memory model.**
-- **Foreground process only.** No TLS, authentication, rate limiting, history,
-  Prometheus endpoint, systemd unit or container image.
-
-The detailed account is in [docs/limits.md](docs/limits.md), the collector and
-HTTP design in [docs/architecture.md](docs/architecture.md), and the test record
-in [docs/verification.md](docs/verification.md).
-
-The same pages in Arabic live in [docs/ar/](docs/ar/), one page per English
-page.
-
 ## Testing
 
 ```sh
